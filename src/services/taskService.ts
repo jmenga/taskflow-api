@@ -30,9 +30,9 @@ export function getTask(id: number): TaskRow {
   return row
 }
 
-/** Open tasks first ordered oldest-to-newest, then completed tasks. */
+/** Open tasks first, highest priority first; completed tasks sort last. */
 export function listTasks(): TaskRow[] {
-  return all("SELECT * FROM tasks ORDER BY (status = 'done') ASC, created_at ASC, id ASC")
+  return all("SELECT * FROM tasks ORDER BY (status = 'done') ASC, priority DESC, created_at DESC, id ASC")
 }
 
 export function completeTask(id: number): TaskRow {
