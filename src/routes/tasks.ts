@@ -7,6 +7,7 @@ import {
   deleteTask,
   getTask,
   listTasks,
+  searchTasks,
   TaskNotFoundError,
 } from "../services/taskService.js"
 
@@ -24,6 +25,15 @@ tasksRouter.post("/", (req, res) => {
   }
   const task = createTask({ title: title.trim(), description, priority })
   res.status(201).json(task)
+})
+
+tasksRouter.get("/search", (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q : ""
+  if (q.trim() === "") {
+    res.status(400).json({ error: "q is required" })
+    return
+  }
+  res.json(searchTasks(q))
 })
 
 tasksRouter.get("/:id", (req, res) => {
