@@ -1,25 +1,31 @@
 name: Code Review Agent
 
-# Runs the review-agent against this repo's PRs. Unlike the agent's own dogfood
-# workflow, a *target* repo has to fetch the agent and point it at the PR head:
-#   - checkout THIS repo at the PR head  → the agent's readFile/grep tools (CODE_REVIEW_TARGET_DIR)
-#   - checkout jmenga/review-agent       → the agent itself (pnpm review)
-# The default GITHUB_TOKEN posts the review back to this same repo (pull-requests: write).
+# Runs the review-agent against this repo. Two jobs:
+#   review  — on a PR event, reviews the diff and posts a review.
+#   respond — on a PR comment that @-mentions the agent, replies in-thread.
+# Both fetch the agent (jmenga/review-agent) and run it with the default
+# GITHUB_TOKEN, which can write to this same repo. Comment-event workflows always
+# run from the default branch, so only main needs this file for `respond` to work.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
 
 permissions:
   contents: read
   pull-requests: write
-
-concurrency:
-  group: code-review-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  issues: write
 
 jobs:
   review:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: code-review-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - name: Check out this repo at the PR head (review target)
         uses: actions/checkout@v4
@@ -58,3 +64,51 @@ jobs:
           # Lets the agent's readFile/grep tools read the checked-out target repo.
           CODE_REVIEW_TARGET_DIR: ${{ github.workspace }}/target
         run: pnpm review --repo "${{ github.repository }}" --pr "${{ github.event.pull_request.number }}"
+
+  respond:
+    # A PR comment (conversation or inline) that isn't itself from a bot.
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request != null) ||
+        github.event_name == 'pull_request_review_comment'
+      )
+    runs-on: ubuntu-latest
+    concurrency:
+      group: code-review-respond-${{ github.event.comment.id }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the review agent
+        uses: actions/checkout@v4
+        with:
+          repository: jmenga/review-agent
+          ref: main
+          path: agent
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: agent/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: agent/pnpm-lock.yaml
+      - name: Install the agent
+        working-directory: agent
+        run: pnpm install --frozen-lockfile
+      - name: Reply to the comment
+        working-directory: agent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CODE_REVIEW_MODEL: ${{ vars.CODE_REVIEW_MODEL }}
+          CODE_REVIEW_MODE: ${{ vars.CODE_REVIEW_MODE }}
+          # The handle the agent replies to. Only comments mentioning it get a reply.
+          CODE_REVIEW_MENTION: "@review-agent"
+        run: >-
+          pnpm respond
+          --repo "${{ github.repository }}"
+          --pr "${{ github.event.issue.number || github.event.pull_request.number }}"
+          --comment-id "${{ github.event.comment.id }}"
+          --comment-kind "${{ github.event_name == 'issue_comment' && 'issue' || 'review' }}"
