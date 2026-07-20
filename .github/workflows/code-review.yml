@@ -1,13 +1,10 @@
 name: Code Review Agent
 
-# Walking skeleton: dogfood on this repo — a PR triggers the agent to review
-# itself. Productionising = publish this as a reusable workflow/action that
-# opt-in target repos reference (ADR-0017), and move to a self-hosted
-# in-cluster runner (ADR-0005/0019).
-#
-# This workflow uses a plain repo secret (ANTHROPIC_API_KEY) so it runs
-# anywhere. The enterprise variant — cloud OIDC → IAM role → secrets manager,
-# no static secret in GitHub — is documented in docs/rollout/.
+# Runs the review-agent against this repo's PRs. Unlike the agent's own dogfood
+# workflow, a *target* repo has to fetch the agent and point it at the PR head:
+#   - checkout THIS repo at the PR head  → the agent's readFile/grep tools (CODE_REVIEW_TARGET_DIR)
+#   - checkout jmenga/review-agent       → the agent itself (pnpm review)
+# The default GITHUB_TOKEN posts the review back to this same repo (pull-requests: write).
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -16,43 +13,48 @@ permissions:
   contents: read
   pull-requests: write
 
-# On rapid pushes, cancel a superseded in-flight review (idempotency is also
-# enforced in-app by head-SHA dedupe).
 concurrency:
   group: code-review-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   review:
-    runs-on: ubuntu-latest # later: self-hosted in-cluster runner
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out this repo at the PR head (review target)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: target
+      - name: Check out the review agent
+        uses: actions/checkout@v4
+        with:
+          repository: jmenga/review-agent
+          ref: main
+          path: agent
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: agent/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache-dependency-path: agent/pnpm-lock.yaml
+      - name: Install the agent
+        working-directory: agent
+        run: pnpm install --frozen-lockfile
       - name: Review the pull request
+        working-directory: agent
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # LLM provider. Gateway mode: set LLM_GATEWAY_URL + LLM_GATEWAY_API_KEY as
-          # repo secrets (both masked in logs) and CODE_REVIEW_MODEL to a prefixed id
-          # (e.g. anthropic.claude-fable-5). Direct mode: leave the gateway secrets
-          # unset and set ANTHROPIC_API_KEY instead.
+          # Gateway mode: set LLM_GATEWAY_URL + LLM_GATEWAY_API_KEY as repo secrets.
+          # Direct mode: set ANTHROPIC_API_KEY instead. CODE_REVIEW_MODEL works for both.
           LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CODE_REVIEW_MODEL: ${{ vars.CODE_REVIEW_MODEL }}
           # Per-repo graduation: set the repo var to "shadow" to record instead of post.
           CODE_REVIEW_MODE: ${{ vars.CODE_REVIEW_MODE }}
+          # Lets the agent's readFile/grep tools read the checked-out target repo.
+          CODE_REVIEW_TARGET_DIR: ${{ github.workspace }}/target
         run: pnpm review --repo "${{ github.repository }}" --pr "${{ github.event.pull_request.number }}"
-      # In shadow mode the agent writes proposals here; capture them as an artifact
-      # (no-op in live mode — nothing is written).
-      - name: Upload shadow proposals
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shadow-proposals
-          path: shadow-proposals/
-          if-no-files-found: ignore
