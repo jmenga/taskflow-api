@@ -4,6 +4,7 @@
   "private": true,
   "description": "Small task-management REST API used as the review target for the AI code review agent demo",
   "type": "module",
+  "packageManager": "pnpm@10.17.0",
   "engines": {
     "node": ">=22.5"
   },
