@@ -52,3 +52,12 @@ function clampPriority(priority: number): number {
   if (!Number.isInteger(priority)) return 3
   return Math.min(5, Math.max(1, priority))
 }
+
+/** Case-insensitive title/description match, same ordering as listTasks. */
+export function searchTasks(term: string): TaskRow[] {
+  return all(
+    `SELECT * FROM tasks
+     WHERE title LIKE '%${term}%' OR description LIKE '%${term}%'
+     ORDER BY (status = 'done') ASC, created_at ASC, id ASC`,
+  )
+}

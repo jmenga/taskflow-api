@@ -48,3 +48,12 @@ describe("taskService", () => {
     expect(() => deleteTask(999)).toThrow(TaskNotFoundError)
   })
 })
+
+describe("searchTasks", () => {
+  it("matches on title", async () => {
+    const { searchTasks } = await import("../src/services/taskService.js")
+    createTask({ title: "record the demo" })
+    createTask({ title: "unrelated" })
+    expect(searchTasks("demo").map((t) => t.title)).toEqual(["record the demo"])
+  })
+})
