@@ -31,13 +31,12 @@ tasksRouter.get("/:id", (req, res) => {
   res.json(task)
 })
 
-tasksRouter.post("/:id/complete", async (req, res) => {
+tasksRouter.post("/:id/complete", (req, res) => {
   const task = completeTask(parseId(req.params.id))
   try {
-    await notifyTaskCompleted(task)
+    notifyTaskCompleted(task)
   } catch (error) {
-    res.status(502).json({ task, error: "completion webhook failed", detail: String(error) })
-    return
+    console.error(`completion webhook failed for task ${task.id}`, error)
   }
   res.json({ task, notified: true })
 })
