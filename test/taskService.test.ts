@@ -43,6 +43,14 @@ describe("taskService", () => {
     expect(titles).toEqual(["second:open", "first:done"])
   })
 
+  it("orders open tasks by priority", () => {
+    createTask({ title: "urgent", priority: 1 })
+    createTask({ title: "routine", priority: 4 })
+    createTask({ title: "someday", priority: 5 })
+    const titles = listTasks().map((t) => t.title)
+    expect(titles).toEqual(["someday", "routine", "urgent"])
+  })
+
   it("throws on unknown ids", () => {
     expect(() => getTask(999)).toThrow(TaskNotFoundError)
     expect(() => deleteTask(999)).toThrow(TaskNotFoundError)
